@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Previsione e riordino</title>
+<style>
+body{font:16px system-ui;margin:0;color:#142d37;background:#edf3f4}
+main{max-width:980px;margin:40px auto;padding:24px}
+section{background:white;border-radius:12px;padding:20px;margin-top:20px;overflow:auto}
+label,th{font-weight:600} select{font:inherit;padding:8px;margin:8px}
+table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:9px;border-bottom:1px solid #d5e0e2}
+svg{width:100%;height:auto} a{color:#006763} .history{stroke:#00796b}.forecast{stroke:#b44320}
+</style>
+<main>
+<h1>Previsione della domanda e riordino</h1>
+<p>Magazzino dimostrativo · quattro prodotti con dati simulati</p>
+<section><label for="sku">Articolo</label><select id="sku"></select>
+<h2>Vendite e previsione giornaliera</h2>
+<p id="periodo"></p>
+<svg id="chart" viewBox="0 0 760 235" role="img" aria-label="Grafico delle vendite e della previsione in pezzi"></svg>
+<p>Verde: vendite osservate · Arancione: previsione</p>
+<p id="dettaglio"></p>
+</section>
+<section>
+<h2>Proposte per i quattro articoli</h2>
+<table><thead><tr><th>Articolo</th><th>MAE</th><th>Domanda</th><th>Riserva</th><th>Obiettivo</th><th>Posizione</th><th>Ordine</th></tr></thead><tbody id="results"></tbody></table>
+<p><a href="/risultati.csv">Scarica i risultati CSV</a></p>
+</section>
+<p id="error" role="alert"></p>
+</main>
+<script>
+const selector = document.querySelector('#sku');
+const fmt = new Intl.NumberFormat('it-IT', {maximumFractionDigits: 2});
+function draw(product) {
+    const history = product.storico.slice(-56);
+    const forecast = product.previsione;
+    const values = [...history, ...forecast];
+    const max = Math.max(1, ...values);
+    const x = index => 40 + index * 705 / (values.length - 1);
+    const y = value => 205 - value * 185 / max;
+    const points = (series, offset) => series.map((value, index) => x(index + offset) + ',' + y(value)).join(' ');
+    document.querySelector('#chart').innerHTML = [0, max / 2, max].map(value =>
+        '<line x1="40" x2="745" y1="' + y(value) + '" y2="' + y(value) + '" stroke="#d5e0e2"/>' +
+        '<text x="0" y="' + (y(value) + 5) + '">' + fmt.format(value) + '</text>').join('') +
+        '<polyline class="history" fill="none" stroke-width="2.5" points="' + points(history, 0) + '"/>' +
+        '<polyline class="forecast" fill="none" stroke-width="2.5" points="' + points(forecast, history.length) + '"/>';
+    document.querySelector('#periodo').textContent = 'Ultimi 56 giorni osservati fino al ' + product.date.at(-1) + '. Orizzonte previsto: ' + product.orizzonte + ' giorni.';
+    document.querySelector('#dettaglio').textContent = product.metodo + ' · Bias di test: ' + fmt.format(product.bias) +
+        ' pezzi · Fabbisogno: ' + product.fabbisogno + ' pezzi · Confezione: ' + product.confezione + ' · Ordine: ' + product.ordine + ' pezzi';
+}
+async function load() {
+    const response = await fetch('/risultati.json');
+    if (!response.ok) throw new Error('Dati indisponibili');
+    const products = await response.json();
+    for (const product of products) {
+        const label = product.sku + ' · ' + product.descrizione;
+        selector.add(new Option(label, product.sku));
+        const row = document.querySelector('#results').insertRow();
+        for (const value of [label, product.mae, product.domanda, product.riserva, product.obiettivo, product.posizione, product.ordine]) {
+            row.insertCell().textContent = typeof value === 'number' ? fmt.format(value) : value;
+        }
+    }
+    selector.addEventListener('change', () => draw(products.find(p => p.sku === selector.value)));
+    draw(products[0]);
+}
+load().catch(() => document.querySelector('#error').textContent = 'Impossibile caricare i dati della dashboard.');
+</script>
+</html>
